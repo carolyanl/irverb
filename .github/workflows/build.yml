@@ -15,14 +15,14 @@ jobs:
             os: windows-latest
             targets: IRVerb_VST3 IRVerb_Standalone IRVerbTests
           - name: macOS
-            os: macos-14
+            os: macos-latest
             targets: IRVerb_VST3 IRVerb_AU IRVerb_Standalone IRVerbTests
 
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Configure (downloads JUCE 8.0.9)
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DIRVERB_COPY_AFTER_BUILD=OFF
@@ -37,7 +37,7 @@ jobs:
           "$exe"
 
       - name: Upload plugins
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: IRVerb-${{ matrix.name }}
           path: |
