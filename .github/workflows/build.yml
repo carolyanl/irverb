@@ -36,6 +36,19 @@ jobs:
           exe=$(find build/IRVerbTests_artefacts -type f \( -name IRVerbTests -o -name IRVerbTests.exe \) | head -1)
           "$exe"
 
+      # JUCE adds files to the bundles after the linker signs them, which breaks the
+      # signature; Apple Silicon refuses to load plugins with broken signatures.
+      # Re-sign each bundle (ad-hoc, no certificate) and fail if any is still invalid.
+      - name: Sign macOS bundles (ad-hoc)
+        if: runner.os == 'macOS'
+        run: |
+          for b in build/IRVerb_artefacts/Release/VST3/IRVerb.vst3 \
+                   build/IRVerb_artefacts/Release/AU/IRVerb.component \
+                   build/IRVerb_artefacts/Release/Standalone/IRVerb.app; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --strict --verbose=1 "$b"
+          done
+
       - name: Upload plugins
         uses: actions/upload-artifact@v5
         with:
