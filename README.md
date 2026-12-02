@@ -3,10 +3,10 @@
 A convolution reverb that uses your own impulse responses (IRs).
 
 - **Load IR…** or drag a `.wav` / `.aif` / `.flac` file onto the window (mono or stereo, up to 30 s).
-- **Dry**: level of the original signal (-inf to +6 dB). Off by default, so you hear pure convolution.
-- **Wet**: level of the convolved signal (-inf to +6 dB). 0 dB by default.
-- **Pre-delay** — 0–200 ms gap before the reverb starts.
-- **Reverse** — plays the IR backwards.
+- **Amount** (0–100 %): how much the IR affects the sound. 0 % is the original, 100 % (the default) is fully convolved. In between it crossfades at steady loudness.
+- **Pre-delay** (0–200 ms): a gap before the reverb starts.
+- **Output** (-24 to +12 dB): overall level, since a convolved sound can come out louder or quieter than the original.
+- **Reverse**: plays the IR backwards.
 
 The IR audio is saved inside the DAW session, so sessions keep working on another
 computer (Mac or Windows) without the original file. IRs are normalised to equal

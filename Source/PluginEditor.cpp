@@ -101,9 +101,10 @@ IRVerbAudioProcessorEditor::IRVerbAudioProcessorEditor (IRVerbAudioProcessor& p)
 
     addAndMakeVisible (waveform);
 
-    setupKnob (dryKnob,      ParamIDs::dry,      "Dry");
-    setupKnob (wetKnob,      ParamIDs::wet,      "Wet");
+    setupKnob (amountKnob,   ParamIDs::amount,   "Amount");
     setupKnob (preDelayKnob, ParamIDs::preDelay, "Pre-delay");
+    setupKnob (outputKnob,   ParamIDs::output,   "Output");
+    amountKnob.slider.setTooltip ("How much the IR affects the sound: 0% = original, 100% = fully convolved");
 
     reverseButton.setColour (juce::ToggleButton::textColourId, Theme::text);
     reverseButton.setColour (juce::ToggleButton::tickColourId, Theme::accent);
@@ -184,7 +185,7 @@ void IRVerbAudioProcessorEditor::resized()
     auto knobs = area;
     const int colW = knobs.getWidth() / 4;
 
-    for (auto* k : { &dryKnob, &wetKnob, &preDelayKnob })
+    for (auto* k : { &amountKnob, &preDelayKnob, &outputKnob })
     {
         auto col = knobs.removeFromLeft (colW);
         k->label.setBounds (col.removeFromTop (18));
@@ -205,7 +206,7 @@ void IRVerbAudioProcessorEditor::refreshIRDisplay()
     if (! irProcessor.hasImpulseResponse())
     {
         irNameLabel.setText ("No IR loaded", juce::dontSendNotification);
-        irDetailsLabel.setText ("Output is dry only", juce::dontSendNotification);
+        irDetailsLabel.setText ("Without an IR the sound passes through unchanged", juce::dontSendNotification);
         waveform.setIR ({});
         return;
     }

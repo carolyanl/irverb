@@ -60,7 +60,7 @@ private:
     juce::Label irNameLabel, irDetailsLabel, messageLabel;
     IRWaveformView waveform;
 
-    Knob dryKnob, wetKnob, preDelayKnob;
+    Knob amountKnob, preDelayKnob, outputKnob;
     juce::ToggleButton reverseButton { "Reverse" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverseAttachment;
 

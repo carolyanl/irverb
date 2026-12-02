@@ -7,8 +7,8 @@
 
 namespace ParamIDs
 {
-    inline constexpr auto dry      = "dry";
-    inline constexpr auto wet      = "wet";
+    inline constexpr auto amount   = "amount";
+    inline constexpr auto output   = "output";
     inline constexpr auto preDelay = "predelay";
     inline constexpr auto reverse  = "reverse";
 }
@@ -128,8 +128,8 @@ private:
     std::atomic<bool>   builtReversed { false };
     std::atomic<double> irLengthSeconds { 0.0 };
 
-    std::atomic<float>* dryParam      = nullptr;
-    std::atomic<float>* wetParam      = nullptr;
+    std::atomic<float>* amountParam   = nullptr;
+    std::atomic<float>* outputParam   = nullptr;
     std::atomic<float>* preDelayParam = nullptr;
     std::atomic<float>* reverseParam  = nullptr;
 

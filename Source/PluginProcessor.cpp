@@ -14,8 +14,8 @@ IRVerbAudioProcessor::IRVerbAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
-    dryParam      = apvts.getRawParameterValue (ParamIDs::dry);
-    wetParam      = apvts.getRawParameterValue (ParamIDs::wet);
+    amountParam   = apvts.getRawParameterValue (ParamIDs::amount);
+    outputParam   = apvts.getRawParameterValue (ParamIDs::output);
     preDelayParam = apvts.getRawParameterValue (ParamIDs::preDelay);
     reverseParam  = apvts.getRawParameterValue (ParamIDs::reverse);
 
@@ -106,33 +106,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout IRVerbAudioProcessor::create
 {
     using namespace juce;
 
-    auto dbText = [] (float v, int) -> String
-    {
-        return v <= minDb ? String ("-inf dB") : String (v, 1) + " dB";
-    };
-    auto dbValue = [] (const String& t) -> float
-    {
-        return t.trim().startsWithIgnoreCase ("-inf") ? minDb : t.getFloatValue();
-    };
-
-    // Skew so that 0 dB sits around the middle-upper part of the knob.
-    NormalisableRange<float> dbRange (minDb, 6.0f, 0.1f);
-    dbRange.setSkewForCentre (-12.0f);
-
     NormalisableRange<float> delayRange (0.0f, maxPreDelayMs, 0.1f);
     delayRange.setSkewForCentre (40.0f);
 
     AudioProcessorValueTreeState::ParameterLayout layout;
 
+    // How much the IR affects the clip: 0% = original, 100% = fully convolved.
     layout.add (std::make_unique<AudioParameterFloat> (
-        ParameterID { ParamIDs::dry, 1 }, "Dry", dbRange, minDb,   // off: pure convolution by default
-        AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (dbText)
-                                       .withValueFromStringFunction (dbValue)));
+        ParameterID { ParamIDs::amount, 1 }, "Amount", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 100.0f,
+        AudioParameterFloatAttributes().withLabel ("%")
+            .withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)) + " %"; })));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        ParameterID { ParamIDs::wet, 1 }, "Wet", dbRange, 0.0f,
-        AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (dbText)
-                                       .withValueFromStringFunction (dbValue)));
+        ParameterID { ParamIDs::output, 1 }, "Output", NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
+        AudioParameterFloatAttributes().withLabel ("dB")
+            .withStringFromValueFunction ([] (float v, int) { return (v > 0.0f ? "+" : "") + String (v, 1) + " dB"; })));
 
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { ParamIDs::preDelay, 1 }, "Pre-delay", delayRange, 0.0f,
@@ -209,8 +197,14 @@ void IRVerbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
     }
 
-    const float dryTarget   = dbToGain (dryParam->load());
-    const float wetTarget   = dbToGain (wetParam->load());
+    // Amount: equal-power crossfade between the original and the convolved signal,
+    // so loudness stays steady while turning the knob. Without an IR the clip passes through.
+    const bool  hasIR       = irLoaded.load();
+    const float amount      = juce::jlimit (0.0f, 1.0f, amountParam->load() * 0.01f);
+    const float outGain     = dbToGain (outputParam->load());
+    const float angle       = amount * juce::MathConstants<float>::halfPi;
+    const float dryTarget   = (hasIR ? std::cos (angle) : 1.0f) * outGain;
+    const float wetTarget   = (hasIR ? std::sin (angle) : 0.0f) * outGain;
     const float delayTarget = preDelayParam->load() * 0.001f * (float) getSampleRate();
 
     if (! gainsInitialised)
@@ -221,9 +215,9 @@ void IRVerbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         gainsInitialised = true;
     }
 
-    // Always run the wet path when an IR is loaded, so turning Wet back up never
-    // reveals a stale reverb tail.
-    const bool runWet = irLoaded.load();
+    // Always run the convolution when an IR is loaded, so turning Amount back up
+    // never reveals a stale reverb tail.
+    const bool runWet = hasIR;
 
     if (runWet)
     {
@@ -258,7 +252,7 @@ void IRVerbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     lastDelaySamples = delayTarget;
 
-    // Mix: out = dry * input + wet * convolved, gains ramped per block.
+    // Mix: out = dryGain * input + wetGain * convolved, gains ramped per block.
     for (int ch = 0; ch < numOut; ++ch)
         buffer.applyGainRamp (ch, 0, numSamples, lastDryGain, dryTarget);
 

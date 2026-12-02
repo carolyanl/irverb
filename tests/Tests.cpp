@@ -125,7 +125,7 @@ namespace
 }
 
 /** Command-line render, for checking against other tools:
-    IRVerbTests render <ir.wav> <input.wav> <output.wav> [dryDb] [wetDb] */
+    IRVerbTests render <ir.wav> <input.wav> <output.wav> [amountPercent] [outputDb] */
 static int renderCommand (const juce::StringArray& args)
 {
     IRVerbAudioProcessor p;
@@ -135,8 +135,8 @@ static int renderCommand (const juce::StringArray& args)
     const auto error = p.loadImpulseResponse (juce::File (args[1]));
     if (error.isNotEmpty()) { std::cerr << error << std::endl; return 1; }
 
-    setParam (p, ParamIDs::dry, args.size() > 4 ? args[4].getFloatValue() : IRVerbAudioProcessor::minDb);
-    setParam (p, ParamIDs::wet, args.size() > 5 ? args[5].getFloatValue() : 0.0f);
+    setParam (p, ParamIDs::amount, args.size() > 4 ? args[4].getFloatValue() : 100.0f);
+    setParam (p, ParamIDs::output, args.size() > 5 ? args[5].getFloatValue() : 0.0f);
 
     juce::MemoryBlock state;
     p.getStateInformation (state);
@@ -157,34 +157,32 @@ int main (int argc, char* argv[])
 
     std::cout << "IRVerb tests" << std::endl;
 
-    // 0. Defaults give pure convolution (no dry signal mixed in).
+    // 0. Defaults give full convolution at unity output.
     {
         IRVerbAudioProcessor d;
-        check (*d.apvts.getRawParameterValue (ParamIDs::dry) <= IRVerbAudioProcessor::minDb
-                 && std::abs (*d.apvts.getRawParameterValue (ParamIDs::wet)) < 0.01f,
-               "defaults: Dry off, Wet 0 dB");
+        check (std::abs (*d.apvts.getRawParameterValue (ParamIDs::amount) - 100.0f) < 0.01f
+                 && std::abs (*d.apvts.getRawParameterValue (ParamIDs::output)) < 0.01f,
+               "defaults: Amount 100 %, Output 0 dB");
     }
 
-    // 1. No IR: dry passes straight through, wet adds nothing.
+    // 1. No IR: the sound passes straight through, even at Amount 100 %.
     {
         auto p = makeProcessor();
-        setParam (*p, ParamIDs::dry, 0.0f);
-        setParam (*p, ParamIDs::wet, 0.0f);
+        setParam (*p, ParamIDs::amount, 100.0f);
         const auto in = noise (2, 4096);
         check (maxDiff (run (*p, in), in) < 1.0e-6f, "no IR loaded -> output equals input");
     }
 
     // 2. Single-click IR, wet only: output equals input (normalisation keeps unit gain).
     auto p = makeProcessor();
-    setParam (*p, ParamIDs::dry, IRVerbAudioProcessor::minDb);
-    setParam (*p, ParamIDs::wet, 0.0f);
+    setParam (*p, ParamIDs::amount, 100.0f);
     setParam (*p, ParamIDs::preDelay, 0.0f);
     p->setImpulseResponse (deltaIR (2, 256, 0), sr, "delta");
     settle (*p);
     {
         const auto in = noise (2, 8192, 2);
         const float d = maxDiff (run (*p, in), in);
-        check (d < 1.0e-3f, "click IR, wet only -> identity (max err " + juce::String (d, 6) + ")");
+        check (d < 1.0e-3f, "click IR, Amount 100 % -> identity (max err " + juce::String (d, 6) + ")");
     }
 
     // 3. Pre-delay of 10 ms delays the wet signal by 480 samples.
@@ -208,17 +206,38 @@ int main (int argc, char* argv[])
         check (idx == 155, "reverse on -> output peak at 155 (got " + juce::String (idx) + ")");
     }
 
-    // 5. Dry + wet sum.
+    // 5. Amount and Output.
     setParam (*p, ParamIDs::reverse, 0.0f);
-    p->setImpulseResponse (deltaIR (2, 256, 0), sr, "delta");
-    setParam (*p, ParamIDs::dry, 0.0f);
-    setParam (*p, ParamIDs::wet, 0.0f);
+    p->setImpulseResponse (deltaIR (2, 256, 50), sr, "click at 50");   // convolved = input delayed by 50
     settle (*p);
     {
-        const auto in = noise (2, 4096, 3);
-        auto expected = in;
-        expected.applyGain (2.0f);
-        check (maxDiff (run (*p, in), expected) < 2.0e-3f, "dry 0 dB + wet 0 dB with click IR -> 2x input");
+        const auto in = impulse (2, 1024);
+
+        setParam (*p, ParamIDs::amount, 0.0f);
+        settle (*p);
+        auto out = run (*p, in);
+        check (std::abs (out.getSample (0, 0) - 1.0f) < 1.0e-4f && std::abs (out.getSample (0, 50)) < 1.0e-4f,
+               "Amount 0 % -> original only, IR has no effect");
+
+        setParam (*p, ParamIDs::amount, 50.0f);
+        settle (*p);
+        out = run (*p, in);
+        const float half = std::sqrt (0.5f);   // equal-power crossfade
+        check (std::abs (out.getSample (0, 0) - half) < 1.0e-3f && std::abs (out.getSample (0, 50) - half) < 1.0e-3f,
+               "Amount 50 % -> equal-power blend of original and convolved");
+
+        setParam (*p, ParamIDs::amount, 100.0f);
+        settle (*p);
+        out = run (*p, in);
+        check (std::abs (out.getSample (0, 0)) < 1.0e-4f && std::abs (out.getSample (0, 50) - 1.0f) < 1.0e-3f,
+               "Amount 100 % -> convolved only");
+
+        setParam (*p, ParamIDs::output, 6.0f);
+        settle (*p);
+        out = run (*p, in);
+        check (std::abs (out.getSample (0, 50) - juce::Decibels::decibelsToGain (6.0f)) < 2.0e-3f,
+               "Output +6 dB -> 2x level");
+        setParam (*p, ParamIDs::output, 0.0f);
     }
 
     // 6. Session save/restore keeps the IR audio and the settings.
@@ -230,8 +249,8 @@ int main (int argc, char* argv[])
                 ir.setSample (ch, i, ir.getSample (ch, i) * std::exp (-6.0f * (float) i / 24000.0f));
 
         a->setImpulseResponse (ir, sr, "room.wav");
-        setParam (*a, ParamIDs::dry, -3.0f);
-        setParam (*a, ParamIDs::wet, -9.0f);
+        setParam (*a, ParamIDs::amount, 40.0f);
+        setParam (*a, ParamIDs::output, -4.0f);
         setParam (*a, ParamIDs::preDelay, 25.0f);
         setParam (*a, ParamIDs::reverse, 1.0f);
 
@@ -246,7 +265,8 @@ int main (int argc, char* argv[])
         check (info.name == "room.wav" && info.numChannels == 2 && info.numSamples == 24000,
                "restored IR name / channels / length");
         check (*b->apvts.getRawParameterValue (ParamIDs::reverse) > 0.5f
-                 && std::abs (*b->apvts.getRawParameterValue (ParamIDs::preDelay) - 25.0f) < 0.2f,
+                 && std::abs (*b->apvts.getRawParameterValue (ParamIDs::preDelay) - 25.0f) < 0.2f
+                 && std::abs (*b->apvts.getRawParameterValue (ParamIDs::amount) - 40.0f) < 0.2f,
                "restored parameters");
 
         settle (*a);
@@ -272,8 +292,7 @@ int main (int argc, char* argv[])
         check (info.numChannels == 1 && info.numSamples == 4410 && std::abs (info.sampleRate - 44100.0) < 1.0,
                "WAV info: mono, 4410 samples, 44.1 kHz");
 
-        setParam (*q, ParamIDs::dry, IRVerbAudioProcessor::minDb);
-        setParam (*q, ParamIDs::wet, 0.0f);
+        setParam (*q, ParamIDs::amount, 100.0f);
         settle (*q);
         const auto in = noise (2, 8192, 5);
         const auto out = run (*q, in);
@@ -299,7 +318,7 @@ int main (int argc, char* argv[])
         ir.setSample (0, 0, 1.0f);
         ir.setSample (1, 50, 1.0f);
         m->setImpulseResponse (ir, sr, "LR");
-        setParam (*m, ParamIDs::dry, IRVerbAudioProcessor::minDb);
+        setParam (*m, ParamIDs::amount, 100.0f);
         settle (*m);
 
         juce::AudioBuffer<float> in (2, 1024);
@@ -319,7 +338,6 @@ int main (int argc, char* argv[])
         writeWav (srcFile, src, sr, 32);   // 32-bit so the comparison is exact-ish
 
         auto s = makeProcessor();
-        setParam (*s, ParamIDs::dry, 0.0f);
         check (s->loadSourceFile (srcFile).isEmpty() && s->hasSourceFile(), "player: load source file");
         check (std::abs (s->getSourceLength() - 6000.0 / sr) < 1.0e-6, "player: length is correct");
 
@@ -355,8 +373,7 @@ int main (int argc, char* argv[])
 
         auto e = makeProcessor();
         e->setImpulseResponse (deltaIR (2, 2000, 0), 44100.0, "click");
-        setParam (*e, ParamIDs::dry, IRVerbAudioProcessor::minDb);
-        setParam (*e, ParamIDs::wet, 0.0f);
+        setParam (*e, ParamIDs::amount, 100.0f);
         setParam (*e, ParamIDs::preDelay, 0.0f);
         juce::MemoryBlock state;
         e->getStateInformation (state);
