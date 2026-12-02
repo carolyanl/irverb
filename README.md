@@ -50,3 +50,8 @@ run's **Artifacts** section. To install on Windows, copy `IRVerb.vst3` to
 2. Configure with `-DAAX_SDK_PATH=/path/to/aax-sdk`. AAX is then added to the formats.
 3. Unsigned builds load only in Pro Tools Developer. To use the plugin in regular
    Pro Tools, sign it with PACE's wraptool (apply through Avid).
+
+## License
+
+IRVerb is released under the [GNU Affero General Public License v3.0](LICENSE).
+It is built with [JUCE](https://juce.com), which is used here under its AGPLv3 option.
